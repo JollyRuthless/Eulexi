@@ -9,3 +9,9 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# build output and logs
+build/
+dist/
+*.spec
+eulexi_log.txt
