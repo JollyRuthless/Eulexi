@@ -1180,9 +1180,84 @@ def add_game():
     switch_game(name)
 
 
+LIST_EDITORS = {
+    "words.txt": ("Word list", "Names and game words the speech engine should expect. "
+                               "One per line. Lines starting with # are notes."),
+    "fixes.txt": ("Fixes", "One per line:  what it wrote = what you meant. "
+                           "Lines starting with # are notes."),
+}
+list_windows = {}
+
+
 def open_list(filename):
-    ensure_game(current_game)
-    os.startfile(game_dir(current_game) / filename)  # save it and the next line you say uses it
+    """Edit a game's word list or fixes list in a window of the app."""
+    old = list_windows.get(filename)
+    if old is not None and old.winfo_exists():
+        old.lift()
+        old.focus()
+        return
+
+    game = current_game
+    ensure_game(game)
+    file_path = game_dir(game) / filename
+    title, hint = LIST_EDITORS[filename]
+    try:
+        saved_text = file_path.read_text(encoding="utf-8")
+    except (OSError, ValueError) as error:
+        play_sound("error")
+        set_state("error", f"Couldn't open {filename}: {error}")
+        return
+    last_saved = {"text": saved_text.strip()}
+
+    win = ctk.CTkToplevel(root, fg_color=BG)
+    list_windows[filename] = win
+    win.title(f"{title} for {game}")
+    win.geometry("520x420")
+    win.attributes("-topmost", True)
+    win.after(200, win.lift)
+    win.grid_columnconfigure(0, weight=1)
+    win.grid_rowconfigure(1, weight=1)
+
+    ctk.CTkLabel(win, text=hint, font=F_SMALL, text_color=MUTED, wraplength=480, justify="left").grid(
+        row=0, column=0, sticky="w", padx=16, pady=(14, 6))
+    body = ctk.CTkTextbox(win, font=F_BODY, wrap="none", fg_color=PANEL, text_color=TEXT,
+                          border_width=2, border_color=PANEL_HI, corner_radius=8)
+    body.grid(row=1, column=0, sticky="nsew", padx=16)
+    body.insert("1.0", saved_text)
+
+    bottom = ctk.CTkFrame(win, fg_color="transparent")
+    bottom.grid(row=2, column=0, sticky="ew", padx=16, pady=14)
+    info = ctk.CTkLabel(bottom, text="", font=F_SMALL, text_color=MUTED, wraplength=300, justify="left")
+    info.pack(side="left")
+
+    def save():
+        text = body.get("1.0", "end").strip()
+        try:
+            file_path.write_text(text + "\n", encoding="utf-8")
+        except OSError as error:
+            info.configure(text=f"Couldn't save: {error}")
+            return False
+        last_saved["text"] = text
+        info.configure(text="Saved. The next thing you say uses it.")
+        return True
+
+    def close():
+        if body.get("1.0", "end").strip() != last_saved["text"]:
+            answer = messagebox.askyesnocancel("Save changes", f"Save your changes to the {title.lower()}?",
+                                               parent=win)
+            if answer is None:
+                return  # Cancel: keep editing
+            if answer and not save():
+                return
+        win.destroy()
+
+    ctk.CTkButton(bottom, text="Close", font=F_SMALL, width=80, height=30, corner_radius=15,
+                  fg_color=PANEL_HI, hover_color=HOVER, text_color=TEXT, command=close).pack(side="right", padx=(8, 0))
+    ctk.CTkButton(bottom, text="Save", font=F_SMALL, width=80, height=30, corner_radius=15,
+                  fg_color=STATE_COLORS["ready"], hover_color="#2f9e5a", text_color="#ffffff",
+                  command=save).pack(side="right")
+    win.protocol("WM_DELETE_WINDOW", close)
+    body.focus()
 
 
 def on_engine_change(_choice=None):
