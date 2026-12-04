@@ -68,6 +68,16 @@ MAX_CARDS = 150        # how many history lines to show
 MAX_RECORD_SECONDS = 30  # stop listening after this long, in case the key release got lost
 DICTATE_RECORD_SECONDS = 120  # the same, but for dictating with None selected
 MACRO_WORD = "macro"   # say this first, then a macro name, to run a macro
+EMOTE_WORD = "emote"   # say this first, then one word, to send it as a slash command: "emote dance" sends /dance
+# Other things Whisper writes when you say the emote word. These are only the starting list:
+# each game's own list is edited in the app, under Settings, Edit emotes.
+EMOTE_MISHEARD = [
+    "remote",
+    "a moat",
+    "e-mote",
+    "he mote",
+    "emoat",
+]
 CHAT_WORD = "chat"     # say this first, then a channel, to switch channel ("slash" still works too)
 CHAT_MISHEARD = ["chad"]  # other spellings Whisper writes when you say the chat word
 
@@ -137,6 +147,102 @@ Undercity
 Thunder Bluff
 Darnassus
 Auction House
+"""
+
+# The first emotes.txt the app wrote. A file that still matches it is replaced by the fuller one below.
+OLD_EMOTES_STARTER = """# Emotes. Say "emote" and then the emote.
+#
+# A single word needs no line here: "emote dance" sends /dance.
+# Add a line when you say it as more than one word, or the game spells it differently.
+# Format:  what you say = what the game needs
+golf clap = /golfclap
+
+# Other things the speech engine writes when you say "emote". Add more, with commas between.
+sounds like = """ + ", ".join(EMOTE_MISHEARD) + """
+"""
+
+EMOTES_STARTER = """# Emotes. Say "emote" and then the emote.
+#
+# Any single word works, even one that isn't in this list: "emote dance" sends /dance.
+# A line with = is for an emote you say differently from how the game spells it.
+# Format:  what you say = what the game needs
+
+# Other things the speech engine writes when you say "emote". Add more, with commas between.
+sounds like = """ + ", ".join(EMOTE_MISHEARD) + """
+"""
+
+# Added to the starter for a game called WoW. The single words are only there to browse.
+# From warcraft.wiki.gg, List of emotes.
+WOW_EMOTES_STARTER = """
+# ---- Emotes you say as more than one word ----
+attack target = /attacktarget
+bad feeling = /badfeeling
+be right back = /brb
+cover ears = /coverears
+cross arms = /crossarms
+eye roll = /eyeroll
+face palm = /facepalm
+follow me = /followme
+for the alliance = /forthealliance
+for the horde = /forthehorde
+golf clap = /golfclap
+heal me = /healme
+help me = /helpme
+high five = /highfive
+hold hand = /holdhand
+hold it = /holdit
+just kidding = /jk
+lay down = /laydown
+lie down = /liedown
+mount special = /mountspecial
+nose pick = /nosepick
+open fire = /openfire
+out of mana = /oom
+roll eyes = /rolleyes
+shake fist = /shakefist
+thank you = /thank
+you're welcome = /yw
+
+# ---- Single-word emotes World of Warcraft knows ----
+# You don't need these lines for them to work. They are here so you can see what there is.
+# agree amaze angry apologize applaud applause arm
+# attacktarget awe backpack bad badfeeling bark bashful
+# beckon beg belch bite blame blank bleed blink blood blow
+# blush boggle bonk boop boot bored bounce bow brandish
+# bravo brb breath brow burp bye cackle calm cat catty
+# challenge charge charm cheer chew chicken chuckle chug
+# clap cold comfort commend confused congrats congratulate
+# cough coverears cower crack cringe crossarms cry cuddle
+# curious curtsey dance ding disagree disappointed doh doom
+# doubt drink drool duck eat embarrass encourage enemy
+# excited eye eyebrow eyeroll facepalm faint farewell fart
+# fear feast fidget fist flap flee flex flirt flop followme
+# food forthealliance forthehorde frown gasp gaze giggle
+# glad glare gloat glower go going golfclap goodbye grats
+# greet greetings grin groan grovel growl guffaw hail happy
+# headache healme hello helpme hi hiccup highfive hiss
+# holdhand holdit holler hug hungry hurry huzzah idea
+# impatient impressed incoming insult introduce jealous jk
+# kiss kneel knuckles laugh lavish lay laydown lean lick lie
+# liedown listen lol look lost love luck mad magnificent map
+# massage meow mercy moan mock moo moon mountspecial mourn
+# mutter nervous no nod nosepick object objection offer oom
+# oops openfire pack palm panic pat peer peon pest pet pick
+# pinch pity pizza plead point poke ponder pounce pout
+# praise pray promise proud pulse punch purr puzzled quack
+# question raise rasp rawr rdy read ready rear regret
+# retreat revenge roar rofl rolleyes rude ruffle sad salute
+# scared scoff scold scowl scratch search sexy shake
+# shakefist shifty shimmy shindig shiver shoo shrug shudder
+# shush shy sigh signal silence silly sing sit slap sleep
+# smack smell smile smirk snap snarl sneak sneeze snicker
+# sniff snort snub sob soothe sorry spit spoon squeal stand
+# stare stink strong strut surprised surrender suspicious
+# sweat talk talkex talkq tap taunt tease thank thanks think
+# thirsty threat threaten tickle tired train truce twiddle
+# ty veto victory violin volunteer wait warn wave weep
+# welcome whine whistle whoa wicked wickedly wince wink woot
+# work wrath yawn yay yes yw
 """
 
 CHANNEL_NAMES_STARTER = """# Words you say after "chat" or "slash", and the channel each one means.
@@ -317,6 +423,14 @@ def ensure_game(game, starter_words=""):
         fixes.write_text(FIXES_STARTER, encoding="utf-8")
     if not channels_file.exists():
         channels_file.write_text("[]", encoding="utf-8")
+    emotes = folder / "emotes.txt"
+    emotes_starter = EMOTES_STARTER + (WOW_EMOTES_STARTER if game.strip().lower() == "wow" else "")
+    try:
+        untouched = emotes.read_text(encoding="utf-8").strip() == OLD_EMOTES_STARTER.strip()
+    except (OSError, ValueError):
+        untouched = False
+    if not emotes.exists() or untouched:
+        emotes.write_text(emotes_starter, encoding="utf-8")
     names = folder / "channel_names.txt"
     if not names.exists():
         names.write_text(CHANNEL_NAMES_STARTER, encoding="utf-8")
@@ -587,6 +701,56 @@ def match_macro(text, game):
     return (False, heard)
 
 
+def load_emotes(game):
+    """The game's emote list from emotes.txt.
+    Returns ({"golf clap": "/golfclap"}, ["remote", "a moat", ...])."""
+    names = {}
+    sounds_like = list(EMOTE_MISHEARD)
+    try:
+        lines = (game_dir(game) / "emotes.txt").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return names, sounds_like
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        said, means = line.split("=", 1)
+        said = normalize_name(said)
+        means = means.strip()
+        if said == "sounds like":
+            sounds_like = [word.strip() for word in means.split(",") if word.strip()]
+            continue
+        if not said or not means:
+            continue
+        if not means.startswith("/"):
+            means = "/" + means
+        names[said] = means
+    return names, sounds_like
+
+
+def parse_emote(text, game):
+    """What to send, if the line is the emote word followed by an emote.
+    "Emote dance."         -> "/dance"     any single word works
+    "A moat, wave"         -> "/wave"      a near-miss from the "sounds like" line
+    "Emote golf clap"      -> "/golfclap"  only because emotes.txt lists "golf clap"
+    "emote is funny"       -> None         normal message: two words, and not a listed emote
+    "that emote is funny"  -> None         normal message: emote isn't first
+    "Emote"                -> None         normal message: nothing follows
+    """
+    names, sounds_like = load_emotes(game)
+    words = normalize_name(text).split()
+    for trigger in [EMOTE_WORD] + sounds_like:
+        trigger_words = normalize_name(trigger).split()
+        if not trigger_words or words[:len(trigger_words)] != trigger_words:
+            continue
+        rest = words[len(trigger_words):]
+        if " ".join(rest) in names:
+            return names[" ".join(rest)]
+        if len(rest) == 1:
+            return "/" + rest[0]
+    return None
+
+
 def channel_color(index):
     if index == 0:
         return NONE_COLOR
@@ -826,7 +990,8 @@ def run_transcribe(audio, game):
         return
     results.put(("state", ("working", "Working")))
     macro_names = [m["name"] for m in load_macros(game)]
-    words = (["slash", CHAT_WORD, MACRO_WORD] + list(load_channel_names(game)) + macro_names
+    words = (["slash", CHAT_WORD, MACRO_WORD, EMOTE_WORD] + list(load_channel_names(game)) + macro_names
+             + list(load_emotes(game)[0])
              + load_words(game))[:MAX_PROMPT_WORDS]
     prompt = ("Glossary: " + ", ".join(words) + ".") if words else None
     segments, _ = current_model.transcribe(audio, language="en", beam_size=1, vad_filter=True,
@@ -1024,6 +1189,20 @@ def run_macro(macro):
     threading.Thread(target=send_lines, args=(lines,), daemon=True).start()
 
 
+def run_emote(line):
+    """Send an emote like /dance to the game. Like a macro, it always sends itself."""
+    global last_spoken, last_message_shown, no_limit
+    no_limit = False
+    text_box.delete("1.0", "end")
+    text_box.insert("1.0", line)
+    last_spoken = ""
+    last_message_shown = line
+    check_length(line)
+    play_sound("ready")
+    set_state("ready", f"Emote {line}")
+    threading.Thread(target=send_lines, args=([line],), daemon=True).start()
+
+
 def handle_spoken(value):
     global channel_names
     channel_names = load_channel_names(current_game)
@@ -1038,6 +1217,11 @@ def handle_spoken(value):
         else:
             play_sound("error")
             set_state("error", "Heard macro but no name. Try again.")
+        return
+
+    emote = parse_emote(value, current_game)
+    if emote:
+        run_emote(emote)
         return
 
     if re.fullmatch(r"\W*slash\W*", value, re.IGNORECASE):
@@ -1303,6 +1487,9 @@ LIST_EDITORS = {
                                "One per line. Lines starting with # are notes."),
     "fixes.txt": ("Fixes", "One per line:  what it wrote = what you meant. "
                            "Lines starting with # are notes."),
+    "emotes.txt": ("Emotes", "Say emote and then the emote. A single word needs no line here. "
+                             "Add one for an emote you say as two words:  golf clap = /golfclap. "
+                             "The sounds like line is what else counts as the word emote."),
     "channel_names.txt": ("Channel names", "Words you say after chat or slash. One per line:  "
                                            "the word you say = what the game needs. "
                                            "For example:  party = /p"),
@@ -1749,6 +1936,8 @@ lists_row.pack(fill="x", padx=8, pady=(8, 0))
 quiet_button(lists_row, "Edit word list", lambda: open_list("words.txt"), width=115).pack(side="left")
 quiet_button(lists_row, "Edit fixes", lambda: open_list("fixes.txt"), width=115).pack(side="left", padx=(8, 0))
 quiet_button(settings_frame, "Edit channel names", lambda: open_list("channel_names.txt"), width=238).pack(
+    anchor="w", padx=8, pady=(8, 0))
+quiet_button(settings_frame, "Edit emotes", lambda: open_list("emotes.txt"), width=238).pack(
     anchor="w", padx=8, pady=(8, 0))
 
 section_label(settings_frame, "Macros")

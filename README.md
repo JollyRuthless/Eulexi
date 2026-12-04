@@ -20,6 +20,14 @@ Chat lines over 255 characters turn the text box red and are never auto-pasted, 
 
 The panel on the right opens on Settings. Press History to see what you've said. Click a line to copy it again on the current channel, or click the × to delete it. Turn off "Keep a history" in Settings and nothing new is saved. Lines saved before that stay until you delete them.
 
+## Emotes
+
+Say "emote" and then one word, and Eulexi sends a slash and that word to the game. "Emote dance" sends `/dance`. Like a macro, it always sends itself. There is no list of emotes: whatever word you say is sent, and the game tells you if it doesn't know it.
+
+It only counts when "emote" is the first word and exactly one word follows. "That emote is funny" and "emote is funny" are normal messages.
+
+Under Settings, Edit emotes opens the game's emote list. For a game called WoW it starts filled in: the emotes World of Warcraft knows, taken from the List of emotes on warcraft.wiki.gg, plus the ones you say as more than one word. A single word never needs a line there. Add a line for an emote you say as more than one word, or that the game spells differently, like `golf clap = /golfclap`. The `sounds like` line in the same list holds the other things the speech engine writes when you say "emote", with commas between. Add to it when you spot a new one.
+
 ## Tray icon
 
 While Eulexi runs, its microphone icon sits in the tray by the clock. Click it to bring the window to the front, or right-click it and pick Quit.
