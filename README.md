@@ -26,9 +26,7 @@ Say "emote" and then one word, and Eulexi sends a slash and that word to the gam
 
 It only counts when "emote" is the first word and exactly one word follows. "That emote is funny" and "emote is funny" are normal messages.
 
-For an emote the game writes as one word but you say as two, add a line to the fixes list, like `golf clap = golfclap`.
-
-If the speech engine keeps writing something else when you say "emote", add it to `EMOTE_MISHEARD` near the top of `eulexi.py`.
+Under Settings, Edit emotes opens the game's emote list. A single word never needs a line there. Add a line for an emote you say as more than one word, or that the game spells differently, like `golf clap = /golfclap`. The `sounds like` line in the same list holds the other things the speech engine writes when you say "emote", with commas between. Add to it when you spot a new one.
 
 ## Tray icon
 
