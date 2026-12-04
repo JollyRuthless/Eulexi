@@ -169,7 +169,7 @@ last_spoken = ""         # last thing you said, without prefix
 last_message_shown = ""  # what the app last put in the box and on the clipboard
 history_cards = []
 empty_label = None
-side_mode = "history"
+side_mode = "settings"
 
 
 def gpu_count():
@@ -204,6 +204,7 @@ if start_model not in MODEL_CHOICES:
     start_model = "base.en"
 SOUNDS = bool(saved.get("sounds", True))
 AUTO_PASTE = bool(saved.get("auto_paste", False))
+KEEP_HISTORY = bool(saved.get("keep_history", True))
 start_mic = str(saved.get("mic", DEFAULT_MIC))
 saved_key = str(saved.get("hotkey", HOTKEY)).strip().lower()
 try:
@@ -221,6 +222,7 @@ def save_settings():
         "model": model_menu.get(),
         "sounds": SOUNDS,
         "auto_paste": AUTO_PASTE,
+        "keep_history": KEEP_HISTORY,
         "hotkey": HOTKEY,
         "mic": mic_menu.get(),
     }
@@ -515,6 +517,8 @@ def make_file_path(text):
 
 
 def save_to_history(text):
+    if not KEEP_HISTORY:
+        return
     path = make_file_path(text)
     path.write_text(text, encoding="utf-8")
     add_history_card(text, path)
@@ -1077,11 +1081,16 @@ def remove_channel(index):
 
 
 # ---- history on screen ----
+def empty_text():
+    if KEEP_HISTORY:
+        return f"Hold {HOTKEY.upper()} and talk.\nWhat you say shows up here."
+    return "History is off.\nTurn on Keep a history in Settings\nto save what you say."
+
+
 def show_empty_label():
     global empty_label
     if empty_label is None:
-        empty_label = ctk.CTkLabel(history_scroll,
-                                   text=f"Hold {HOTKEY.upper()} and talk.\nWhat you say shows up here.",
+        empty_label = ctk.CTkLabel(history_scroll, text=empty_text(),
                                    font=F_SMALL, text_color=MUTED, justify="left")
         empty_label.pack(anchor="w", padx=8, pady=8)
 
@@ -1145,7 +1154,7 @@ def toggle_side():
         history_scroll.grid_forget()
         settings_frame.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=6, pady=(0, 8))
         side_title.configure(text="Settings")
-        side_toggle.configure(text="Done")
+        side_toggle.configure(text="History")
         side_mode = "settings"
     else:
         settings_frame.grid_forget()
@@ -1340,7 +1349,15 @@ def finish_key_capture(name):
             set_state("error", f"Can't use {name.upper()}. Listen key is still {HOTKEY.upper()}.")
     hotkey_button.configure(text=f"Listen key: {HOTKEY.upper()}")
     if empty_label is not None:
-        empty_label.configure(text=f"Hold {HOTKEY.upper()} and talk.\nWhat you say shows up here.")
+        empty_label.configure(text=empty_text())
+
+
+def toggle_history():
+    global KEEP_HISTORY
+    KEEP_HISTORY = bool(history_switch.get())
+    save_settings()
+    if empty_label is not None:
+        empty_label.configure(text=empty_text())
 
 
 def toggle_paste():
@@ -1578,17 +1595,17 @@ side.grid_propagate(False)
 side.grid_columnconfigure(0, weight=1)
 side.grid_rowconfigure(1, weight=1)
 
-side_title = ctk.CTkLabel(side, text="History", font=F_HEAD, text_color=TEXT)
+side_title = ctk.CTkLabel(side, text="Settings", font=F_HEAD, text_color=TEXT)
 side_title.grid(row=0, column=0, sticky="w", padx=14, pady=(10, 6))
-side_toggle = ctk.CTkButton(side, text="Settings", font=F_SMALL, width=80, height=26, corner_radius=13,
+side_toggle = ctk.CTkButton(side, text="History", font=F_SMALL, width=80, height=26, corner_radius=13,
                             fg_color=PANEL_HI, hover_color=HOVER, text_color=TEXT, command=toggle_side)
 side_toggle.grid(row=0, column=1, sticky="e", padx=10, pady=(10, 6))
 
-history_scroll = ctk.CTkScrollableFrame(side, fg_color="transparent")
-history_scroll.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=6, pady=(0, 8))
+history_scroll = ctk.CTkScrollableFrame(side, fg_color="transparent")  # shown when you press History
 show_empty_label()
 
-settings_frame = ctk.CTkScrollableFrame(side, fg_color="transparent")  # shown when you press Settings
+settings_frame = ctk.CTkScrollableFrame(side, fg_color="transparent")
+settings_frame.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=6, pady=(0, 8))
 
 section_label(settings_frame, "Game")
 game_row = ctk.CTkFrame(settings_frame, fg_color="transparent")
@@ -1649,6 +1666,11 @@ paste_switch = ctk.CTkSwitch(settings_frame, text="Paste into game for me", font
 paste_switch.pack(anchor="w", padx=8, pady=4)
 if AUTO_PASTE:
     paste_switch.select()
+history_switch = ctk.CTkSwitch(settings_frame, text="Keep a history", font=F_SMALL, text_color=TEXT,
+                               command=toggle_history)
+history_switch.pack(anchor="w", padx=8, pady=4)
+if KEEP_HISTORY:
+    history_switch.select()
 
 # ================= start up =================
 rebuild_channel_buttons()

@@ -18,7 +18,7 @@ If Eulexi's own window has focus, nothing is pasted, so click the game first.
 
 Chat lines over 255 characters turn the text box red and are never auto-pasted, so nothing goes out cut off.
 
-Everything you say is saved in the history panel. Click a line to copy it again on the current channel, or click the × to delete it.
+The panel on the right opens on Settings. Press History to see what you've said. Click a line to copy it again on the current channel, or click the × to delete it. Turn off "Keep a history" in Settings and nothing new is saved. Lines saved before that stay until you delete them.
 
 ## Voice commands
 
