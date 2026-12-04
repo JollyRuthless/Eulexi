@@ -683,14 +683,39 @@ def eulexi_has_focus():
         return False
 
 
+def quiet_keyboard():
+    """While a line is being pasted, swallow every key press except the ones the paste itself uses.
+    If you're holding W to run, the keyboard keeps repeating W, and with the chat box open those
+    repeats would be typed into your message as "wwww". Key releases are always let through, so the
+    game still hears you let go and your character can't get stuck running.
+    Returns a function that switches the keyboard back to normal."""
+    allowed = set()
+    for key in ("enter", "ctrl", "v"):
+        try:
+            allowed.update(keyboard.key_to_scan_codes(key))
+        except Exception:
+            return lambda: None  # can't tell our own keys apart, so don't block anything
+
+    def let_through(event):
+        return event.event_type != keyboard.KEY_DOWN or event.scan_code in allowed
+
+    try:
+        return keyboard.hook(let_through, suppress=True)
+    except Exception as error:
+        print("Could not quiet the keyboard:", error)
+        return lambda: None
+
+
 def send_lines(lines):
     """Type each line into the game chat in turn: Enter, paste, Enter."""
     with send_lock:
+        restore_keyboard = lambda: None
         try:
             if eulexi_has_focus():
                 play_sound("error")
                 results.put(("state", ("error", "Not sent: Eulexi's own window has focus. Click the game first.")))
                 return
+            restore_keyboard = quiet_keyboard()
             for line in lines:
                 copy_text(line)
                 time.sleep(0.1)
@@ -704,6 +729,11 @@ def send_lines(lines):
             print("Sending failed:", error)
             play_sound("error")
             results.put(("state", ("error", f"Not sent: {error}")))
+        finally:
+            try:
+                restore_keyboard()
+            except Exception as error:
+                print("Could not restore the keyboard:", error)
 
 
 # ---- window behaviour ----
