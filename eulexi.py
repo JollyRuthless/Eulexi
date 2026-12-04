@@ -180,7 +180,8 @@ no_limit = True          # True when the text has no channel, so the chat limit 
 last_spoken = ""         # last thing you said, without prefix
 last_message_shown = ""  # what the app last put in the box and on the clipboard
 history_cards = []
-next_history_row = 1000000  # counts down, so each new card sits above the one before
+TOP_HISTORY_ROW = 30000  # the window toolkit allows rows up to about 32,000
+next_history_row = TOP_HISTORY_ROW  # counts down, so each new card sits above the one before
 empty_label = None
 side_mode = "settings"
 
@@ -1179,6 +1180,12 @@ def add_history_card(text, path):
     # "put this before that card", because the app remembers that instruction and repeats it when
     # Windows changes the screen scaling. If "that card" has been deleted by then, it crashes.
     global next_history_row
+    if next_history_row < 1:
+        # ran out of rows above: move the cards on screen back down to the bottom rows
+        next_history_row = TOP_HISTORY_ROW
+        for old_card in reversed(history_cards):
+            old_card.grid(row=next_history_row, column=0, sticky="ew", padx=4, pady=3)
+            next_history_row -= 1
     card.grid(row=next_history_row, column=0, sticky="ew", padx=4, pady=3)
     next_history_row -= 1
     history_cards.insert(0, card)
