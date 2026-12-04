@@ -30,6 +30,12 @@ Start with the word "chat" or "slash" to change channel. "Chat two" switches to 
 
 Under Settings, Edit macros lets you save named commands for each game, one command per line. Say "macro" and then the name, like "macro low graphics", and the app types each line into game chat for you. Macros always send themselves, whether or not "Paste into game for me" is on, because the text is fixed and there's nothing to check first.
 
+## Microphone and listen key
+
+Under Settings, Microphone lets you pick which microphone Eulexi listens to. A microphone plugged in after Eulexi started shows up the next time you start it.
+
+Listen key shows the key you hold to talk, F9 to begin with. Click it, then press the key you want. Esc cancels. Mouse buttons can't be used, and F10, Enter, Ctrl and V are taken.
+
 ## Teaching it game words
 
 Each game gets its own word list and fixes list, under Settings.
@@ -68,7 +74,7 @@ If your game runs as administrator, run Eulexi as administrator too, or the hotk
 
 ## Settings you can change in the code
 
-The top of `eulexi.py` has the hotkeys (`HOTKEY`, `CYCLE_HOTKEY`) and the chat limit (`CHAT_LIMIT`).
+The top of `eulexi.py` has the channel-switch key (`CYCLE_HOTKEY`) and the chat limit (`CHAT_LIMIT`).
 
 ## Your data
 

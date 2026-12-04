@@ -59,7 +59,7 @@ import ctranslate2
 from faster_whisper import WhisperModel
 
 # ---- settings you might change ----
-HOTKEY = "f9"          # hold to talk, release to transcribe
+HOTKEY = "f9"          # hold to talk, release to transcribe. Settings can change it.
 CYCLE_HOTKEY = "f10"   # press to switch to the next channel
 CHAT_LIMIT = 255       # game's chat limit, counting the channel prefix
 SAMPLE_RATE = 16000
@@ -147,6 +147,10 @@ record_started = 0.0
 record_lock = threading.Lock()
 last_complaint = 0.0
 stream = None            # the microphone; stays None if there isn't one
+DEFAULT_MIC = "Windows default"
+hotkey_hook = None       # switches the listen key off again when it changes
+capturing_key = False    # True while Settings is waiting for you to press a new listen key
+capture_hook = None
 send_lock = threading.Lock()  # only one thing types into the game at a time
 results = queue.Queue()
 
@@ -200,6 +204,14 @@ if start_model not in MODEL_CHOICES:
     start_model = "base.en"
 SOUNDS = bool(saved.get("sounds", True))
 AUTO_PASTE = bool(saved.get("auto_paste", False))
+start_mic = str(saved.get("mic", DEFAULT_MIC))
+saved_key = str(saved.get("hotkey", HOTKEY)).strip().lower()
+try:
+    keyboard.key_to_scan_codes(saved_key)  # is it a key this keyboard has?
+    if saved_key != CYCLE_HOTKEY:
+        HOTKEY = saved_key
+except Exception:
+    pass
 
 
 def save_settings():
@@ -209,6 +221,8 @@ def save_settings():
         "model": model_menu.get(),
         "sounds": SOUNDS,
         "auto_paste": AUTO_PASTE,
+        "hotkey": HOTKEY,
+        "mic": mic_menu.get(),
     }
     SETTINGS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -580,8 +594,82 @@ def complain(text):
     results.put(("state", ("error", text)))
 
 
+def input_devices():
+    """The microphones Windows offers, as {name: number}.
+    Windows lists every microphone several times, once for each way of talking to it,
+    so this keeps only the list that the default microphone is on."""
+    found = {}
+    try:
+        devices = sd.query_devices()
+        default_in = sd.default.device[0]
+        if default_in is not None and default_in >= 0:
+            api = devices[default_in]["hostapi"]
+        else:
+            api = sd.default.hostapi
+        for number, device in enumerate(devices):
+            if device["max_input_channels"] > 0 and device["hostapi"] == api:
+                found.setdefault(device["name"], number)
+    except Exception as error:
+        print("Could not list microphones:", error)
+    return found
+
+
+def open_mic(name):
+    """Close the microphone in use and open the one called name. Returns True if it opened."""
+    global stream, recording
+    with record_lock:
+        recording = False
+    if stream is not None:
+        try:
+            stream.stop()
+            stream.close()
+        except Exception as error:
+            print("Closing the microphone failed:", error)
+        stream = None
+    device = None  # None means whatever Windows has as its default
+    if name != DEFAULT_MIC:
+        device = input_devices().get(name)
+        if device is None:
+            print("Microphone not found:", name)
+            return False
+    try:
+        new_stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                                    device=device, callback=audio_callback)
+        new_stream.start()
+    except Exception as error:
+        print("Microphone failed:", error)
+        return False
+    stream = new_stream
+    return True
+
+
+def on_listen_key(event):
+    if event.event_type == keyboard.KEY_DOWN:
+        start_recording()
+    else:
+        stop_recording()
+
+
+def bind_hotkey(name):
+    """Make name the hold-to-talk key. Raises ValueError if the keyboard has no such key."""
+    global HOTKEY, hotkey_hook, recording
+    keyboard.key_to_scan_codes(name)  # raises ValueError here, before anything has changed
+    if hotkey_hook is not None:
+        try:
+            hotkey_hook()
+        except Exception as error:
+            print("Could not let go of the old listen key:", error)
+        hotkey_hook = None
+    with record_lock:
+        recording = False
+    hotkey_hook = keyboard.hook_key(name, on_listen_key)
+    HOTKEY = name
+
+
 def start_recording(event=None):
     global recording, frames, record_started
+    if capturing_key:
+        return
     with record_lock:
         if recording:
             return
@@ -1115,6 +1203,71 @@ def toggle_sounds():
     save_settings()
 
 
+def on_mic_change(choice):
+    if open_mic(choice):
+        set_state("idle", f"Microphone: {choice}")
+    else:
+        play_sound("error")
+        if choice != DEFAULT_MIC and open_mic(DEFAULT_MIC):
+            mic_menu.set(DEFAULT_MIC)
+            set_state("error", "That microphone wouldn't open. Using the Windows default.")
+        else:
+            set_state("error", "No microphone would open. Plug one in and restart Eulexi.")
+    save_settings()
+
+
+def start_key_capture():
+    """Settings: wait for the next key press and make it the listen key."""
+    global capturing_key, capture_hook
+    if capturing_key:
+        return
+    capturing_key = True
+    hotkey_button.configure(text="Press a key. Esc cancels.")
+
+    def on_key(event):
+        if event.event_type == keyboard.KEY_DOWN:
+            results.put(("hotkey", event.name))
+
+    capture_hook = keyboard.hook(on_key)
+
+
+def finish_key_capture(name):
+    global capturing_key, capture_hook
+    if not capturing_key:
+        return  # a second key press that arrived after the first one was taken
+    capturing_key = False
+    if capture_hook is not None:
+        try:
+            keyboard.unhook(capture_hook)
+        except Exception as error:
+            print("Could not stop waiting for a key:", error)
+        capture_hook = None
+    name = (name or "").strip().lower()
+    if name in ("esc", "escape"):
+        set_state("idle", f"Listen key is still {HOTKEY.upper()}")
+    elif not name:
+        play_sound("error")
+        set_state("error", "Didn't recognise that key. Try another.")
+    elif name == CYCLE_HOTKEY:
+        play_sound("error")
+        set_state("error", f"{name.upper()} already switches channel. Pick another key.")
+    elif name in ("enter", "ctrl", "left ctrl", "right ctrl", "v"):
+        play_sound("error")
+        set_state("error", f"{name.upper()} is used for pasting. Pick another key.")
+    else:
+        try:
+            bind_hotkey(name)
+            save_settings()
+            set_state("ready", f"Listen key is now {HOTKEY.upper()}")
+        except Exception as error:
+            print("Could not use that key:", error)
+            play_sound("error")
+            set_state("error", f"Can't use {name.upper()}. Listen key is still {HOTKEY.upper()}.")
+    hotkey_button.configure(text=f"Listen key: {HOTKEY.upper()}")
+    if empty_label is not None:
+        empty_label.configure(text=f"Hold {HOTKEY.upper()} and talk.\nWhat you say shows up here.")
+
+
 def toggle_paste():
     global AUTO_PASTE
     AUTO_PASTE = bool(paste_switch.get())
@@ -1277,6 +1430,8 @@ def handle_result(kind, value):
             set_state("ready", f"Ready. Hold {HOTKEY.upper()} and talk.")
         else:
             set_state("error", text)
+    elif kind == "hotkey":
+        finish_key_capture(value)
     elif kind == "cycle":
         cycle_channel()
     elif kind == "text":
@@ -1395,6 +1550,20 @@ engine_label = ctk.CTkLabel(settings_frame, text="Starting", font=F_SMALL, text_
                             wraplength=250, justify="left")
 engine_label.pack(anchor="w", padx=8, pady=(6, 0))
 
+section_label(settings_frame, "Microphone")
+mic_names = [DEFAULT_MIC] + list(input_devices())
+if start_mic not in mic_names:
+    start_mic = DEFAULT_MIC
+mic_menu = ctk.CTkOptionMenu(settings_frame, values=mic_names, command=on_mic_change, font=F_SMALL,
+                             width=238, height=30, dynamic_resizing=False, fg_color=PANEL_HI,
+                             button_color=PANEL_HI, button_hover_color=HOVER, text_color=TEXT)
+mic_menu.set(start_mic)
+mic_menu.pack(anchor="w", padx=8)
+
+section_label(settings_frame, "Listen key")
+hotkey_button = quiet_button(settings_frame, f"Listen key: {HOTKEY.upper()}", start_key_capture, width=238)
+hotkey_button.pack(anchor="w", padx=8)
+
 section_label(settings_frame, "While playing")
 sound_switch = ctk.CTkSwitch(settings_frame, text="Sounds", font=F_SMALL, text_color=TEXT, command=toggle_sounds)
 sound_switch.pack(anchor="w", padx=8, pady=4)
@@ -1412,15 +1581,16 @@ select_channel(0)
 load_history()
 check_length("")
 
-try:
-    stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=audio_callback)
-    stream.start()
-except Exception as error:
-    print("Microphone failed:", error)
-    stream = None
+if not open_mic(start_mic) and start_mic != DEFAULT_MIC:
+    if open_mic(DEFAULT_MIC):
+        mic_menu.set(DEFAULT_MIC)
 
-keyboard.on_press_key(HOTKEY, start_recording)
-keyboard.on_release_key(HOTKEY, stop_recording)
+try:
+    bind_hotkey(HOTKEY)
+except Exception as error:
+    print("Listen key failed:", error)
+    bind_hotkey("f9")
+    hotkey_button.configure(text=f"Listen key: {HOTKEY.upper()}")
 keyboard.on_release_key(CYCLE_HOTKEY, lambda event: results.put(("cycle", None)))
 
 start_engine_load(start_device, start_model)
