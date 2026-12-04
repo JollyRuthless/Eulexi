@@ -20,6 +20,10 @@ Chat lines over 255 characters turn the text box red and are never auto-pasted, 
 
 The panel on the right opens on Settings. Press History to see what you've said. Click a line to copy it again on the current channel, or click the × to delete it. Turn off "Keep a history" in Settings and nothing new is saved. Lines saved before that stay until you delete them.
 
+## Dictating
+
+Select None and Eulexi becomes a dictation tool. What you say goes on the clipboard and is never pasted for you, so you can press Ctrl+V wherever you want it. The 255 character limit is off, full stops are kept, and you can talk for up to two minutes. Voice commands and macros still work, so "chat two" takes you back to a channel.
+
 ## Voice commands
 
 Start with the word "chat" or "slash" to change channel. "Chat two" switches to `/2` and stays there. "Chat party, on my way" sends just that line on `/party`. "Chat" only counts when the next word is a real channel, so "chat is quiet today" is still a normal message. Because a line like that might be a channel command that was misheard, the app never pastes a line starting with "chat" or "macro" into the game by itself. It leaves it on the clipboard and tells you, so you can paste it yourself if you meant it. Other commands like afk and roll still need "slash".

@@ -66,6 +66,7 @@ SAMPLE_RATE = 16000
 MAX_PROMPT_WORDS = 150 # Whisper only reads roughly this much of the word list
 MAX_CARDS = 150        # how many history lines to show
 MAX_RECORD_SECONDS = 30  # stop listening after this long, in case the key release got lost
+DICTATE_RECORD_SECONDS = 120  # the same, but for dictating with None selected
 MACRO_WORD = "macro"   # say this first, then a macro name, to run a macro
 CHAT_WORD = "chat"     # say this first, then a channel, to switch channel ("slash" still works too)
 CHAT_MISHEARD = ["chad"]  # other spellings Whisper writes when you say the chat word
@@ -165,6 +166,7 @@ loaded_choice = (None, None)
 current_state = "loading"
 state_token = 0
 too_long = False
+no_limit = True          # True when the text has no channel, so the chat limit doesn't apply
 last_spoken = ""         # last thing you said, without prefix
 last_message_shown = ""  # what the app last put in the box and on the clipboard
 history_cards = []
@@ -706,12 +708,13 @@ def stop_recording(event=None):
 def check_record_limit():
     """If the key release got lost, recording would never end. Stop it and throw the audio away."""
     global recording
+    limit = MAX_RECORD_SECONDS if current_prefix else DICTATE_RECORD_SECONDS
     with record_lock:
-        if not recording or time.time() - record_started < MAX_RECORD_SECONDS:
+        if not recording or time.time() - record_started < limit:
             return
         recording = False
     play_sound("error")
-    set_state("error", f"Stopped listening after {MAX_RECORD_SECONDS} seconds. Hold {HOTKEY.upper()} and try again.")
+    set_state("error", f"Stopped listening after {limit} seconds. Hold {HOTKEY.upper()} and try again.")
 
 
 def transcribe(audio, game):
@@ -743,7 +746,8 @@ def run_transcribe(audio, game):
                                            initial_prompt=prompt)
     text = " ".join(seg.text.strip() for seg in segments).strip()
     text = apply_fixes(text, load_fixes(game))
-    text = text.rstrip(".").strip()
+    if current_prefix:
+        text = text.rstrip(".").strip()  # chat lines read better without the full stop; dictation keeps it
     if not text:
         play_sound("error")
         results.put(("state", ("error", "Didn't catch that. Try again.")))
@@ -865,10 +869,11 @@ def check_length(message=None):
     if message is None:
         message = text_box.get("1.0", "end").strip()
     length = len(message)
-    fits = length <= CHAT_LIMIT
+    fits = no_limit or length <= CHAT_LIMIT
     too_long = not fits
     text_box.configure(fg_color=PANEL if fits else TOO_LONG_FILL)
-    counter_label.configure(text=f"{length} / {CHAT_LIMIT}", text_color=MUTED if fits else "#ff7b7b")
+    counter_text = f"{length} characters" if no_limit else f"{length} / {CHAT_LIMIT}"
+    counter_label.configure(text=counter_text, text_color=MUTED if fits else "#ff7b7b")
     text_box.configure(border_color=border_for(current_state))
     return fits
 
@@ -887,14 +892,17 @@ def deliver(text, from_history=False, prefix=None, remember=True, hold=False):
     prefix=None uses the selected channel; a prefix like "/2" sends just this line there.
     remember=False is for one-off commands, so F10 won't try to re-send them.
     hold=True never pastes into the game: for lines that look like a command gone wrong."""
-    global last_spoken
+    global last_spoken, no_limit
     last_spoken = text if remember else ""
     use_prefix = current_prefix if prefix is None else prefix
+    no_limit = not use_prefix  # no channel means dictation: any length, and you paste it yourself
     message = f"{use_prefix} {text}".strip() if use_prefix else text
     name = use_prefix or "no channel"
     if show_and_copy(message):
         play_sound("ready")
-        if hold and AUTO_PASTE and not from_history:
+        if not use_prefix:
+            set_state("ready", "Copied. Paste it anywhere with Ctrl+V.")
+        elif hold and AUTO_PASTE and not from_history:
             set_state("error", "Looked like a command, but no channel or macro matched. Not sent. It's on the clipboard.")
         elif AUTO_PASTE and not from_history:
             set_state("ready", f"Sent to {name}")
@@ -907,7 +915,8 @@ def deliver(text, from_history=False, prefix=None, remember=True, hold=False):
 
 
 def run_macro(macro):
-    global last_spoken, last_message_shown
+    global last_spoken, last_message_shown, no_limit
+    no_limit = False
     lines = [line.strip() for line in macro["text"].splitlines() if line.strip()]
     if not lines:
         play_sound("error")
@@ -1020,10 +1029,12 @@ def update_channel_styles():
 
 
 def select_channel(index):
-    global selected_index, current_prefix
+    global selected_index, current_prefix, no_limit
     selected_index = index
     current_prefix = "" if index == 0 else channels[index - 1]
+    no_limit = index == 0
     update_channel_styles()
+    check_length()
 
 
 def cycle_channel():
