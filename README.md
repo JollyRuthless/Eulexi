@@ -26,7 +26,7 @@ Say "emote" and then one word, and Eulexi sends a slash and that word to the gam
 
 It only counts when "emote" is the first word and exactly one word follows. "That emote is funny" and "emote is funny" are normal messages.
 
-Under Settings, Edit emotes opens the game's emote list. A single word never needs a line there. Add a line for an emote you say as more than one word, or that the game spells differently, like `golf clap = /golfclap`. The `sounds like` line in the same list holds the other things the speech engine writes when you say "emote", with commas between. Add to it when you spot a new one.
+Under Settings, Edit emotes opens the game's emote list. For a game called WoW it starts filled in: the emotes World of Warcraft knows, taken from the List of emotes on warcraft.wiki.gg, plus the ones you say as more than one word. A single word never needs a line there. Add a line for an emote you say as more than one word, or that the game spells differently, like `golf clap = /golfclap`. The `sounds like` line in the same list holds the other things the speech engine writes when you say "emote", with commas between. Add to it when you spot a new one.
 
 ## Tray icon
 

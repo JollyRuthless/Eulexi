@@ -149,7 +149,8 @@ Darnassus
 Auction House
 """
 
-EMOTES_STARTER = """# Emotes. Say "emote" and then the emote.
+# The first emotes.txt the app wrote. A file that still matches it is replaced by the fuller one below.
+OLD_EMOTES_STARTER = """# Emotes. Say "emote" and then the emote.
 #
 # A single word needs no line here: "emote dance" sends /dance.
 # Add a line when you say it as more than one word, or the game spells it differently.
@@ -158,6 +159,90 @@ golf clap = /golfclap
 
 # Other things the speech engine writes when you say "emote". Add more, with commas between.
 sounds like = """ + ", ".join(EMOTE_MISHEARD) + """
+"""
+
+EMOTES_STARTER = """# Emotes. Say "emote" and then the emote.
+#
+# Any single word works, even one that isn't in this list: "emote dance" sends /dance.
+# A line with = is for an emote you say differently from how the game spells it.
+# Format:  what you say = what the game needs
+
+# Other things the speech engine writes when you say "emote". Add more, with commas between.
+sounds like = """ + ", ".join(EMOTE_MISHEARD) + """
+"""
+
+# Added to the starter for a game called WoW. The single words are only there to browse.
+# From warcraft.wiki.gg, List of emotes.
+WOW_EMOTES_STARTER = """
+# ---- Emotes you say as more than one word ----
+attack target = /attacktarget
+bad feeling = /badfeeling
+be right back = /brb
+cover ears = /coverears
+cross arms = /crossarms
+eye roll = /eyeroll
+face palm = /facepalm
+follow me = /followme
+for the alliance = /forthealliance
+for the horde = /forthehorde
+golf clap = /golfclap
+heal me = /healme
+help me = /helpme
+high five = /highfive
+hold hand = /holdhand
+hold it = /holdit
+just kidding = /jk
+lay down = /laydown
+lie down = /liedown
+mount special = /mountspecial
+nose pick = /nosepick
+open fire = /openfire
+out of mana = /oom
+roll eyes = /rolleyes
+shake fist = /shakefist
+thank you = /thank
+you're welcome = /yw
+
+# ---- Single-word emotes World of Warcraft knows ----
+# You don't need these lines for them to work. They are here so you can see what there is.
+# agree amaze angry apologize applaud applause arm
+# attacktarget awe backpack bad badfeeling bark bashful
+# beckon beg belch bite blame blank bleed blink blood blow
+# blush boggle bonk boop boot bored bounce bow brandish
+# bravo brb breath brow burp bye cackle calm cat catty
+# challenge charge charm cheer chew chicken chuckle chug
+# clap cold comfort commend confused congrats congratulate
+# cough coverears cower crack cringe crossarms cry cuddle
+# curious curtsey dance ding disagree disappointed doh doom
+# doubt drink drool duck eat embarrass encourage enemy
+# excited eye eyebrow eyeroll facepalm faint farewell fart
+# fear feast fidget fist flap flee flex flirt flop followme
+# food forthealliance forthehorde frown gasp gaze giggle
+# glad glare gloat glower go going golfclap goodbye grats
+# greet greetings grin groan grovel growl guffaw hail happy
+# headache healme hello helpme hi hiccup highfive hiss
+# holdhand holdit holler hug hungry hurry huzzah idea
+# impatient impressed incoming insult introduce jealous jk
+# kiss kneel knuckles laugh lavish lay laydown lean lick lie
+# liedown listen lol look lost love luck mad magnificent map
+# massage meow mercy moan mock moo moon mountspecial mourn
+# mutter nervous no nod nosepick object objection offer oom
+# oops openfire pack palm panic pat peer peon pest pet pick
+# pinch pity pizza plead point poke ponder pounce pout
+# praise pray promise proud pulse punch purr puzzled quack
+# question raise rasp rawr rdy read ready rear regret
+# retreat revenge roar rofl rolleyes rude ruffle sad salute
+# scared scoff scold scowl scratch search sexy shake
+# shakefist shifty shimmy shindig shiver shoo shrug shudder
+# shush shy sigh signal silence silly sing sit slap sleep
+# smack smell smile smirk snap snarl sneak sneeze snicker
+# sniff snort snub sob soothe sorry spit spoon squeal stand
+# stare stink strong strut surprised surrender suspicious
+# sweat talk talkex talkq tap taunt tease thank thanks think
+# thirsty threat threaten tickle tired train truce twiddle
+# ty veto victory violin volunteer wait warn wave weep
+# welcome whine whistle whoa wicked wickedly wince wink woot
+# work wrath yawn yay yes yw
 """
 
 CHANNEL_NAMES_STARTER = """# Words you say after "chat" or "slash", and the channel each one means.
@@ -339,8 +424,13 @@ def ensure_game(game, starter_words=""):
     if not channels_file.exists():
         channels_file.write_text("[]", encoding="utf-8")
     emotes = folder / "emotes.txt"
-    if not emotes.exists():
-        emotes.write_text(EMOTES_STARTER, encoding="utf-8")
+    emotes_starter = EMOTES_STARTER + (WOW_EMOTES_STARTER if game.strip().lower() == "wow" else "")
+    try:
+        untouched = emotes.read_text(encoding="utf-8").strip() == OLD_EMOTES_STARTER.strip()
+    except (OSError, ValueError):
+        untouched = False
+    if not emotes.exists() or untouched:
+        emotes.write_text(emotes_starter, encoding="utf-8")
     names = folder / "channel_names.txt"
     if not names.exists():
         names.write_text(CHANNEL_NAMES_STARTER, encoding="utf-8")
