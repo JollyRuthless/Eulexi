@@ -180,6 +180,7 @@ no_limit = True          # True when the text has no channel, so the chat limit 
 last_spoken = ""         # last thing you said, without prefix
 last_message_shown = ""  # what the app last put in the box and on the clipboard
 history_cards = []
+next_history_row = 1000000  # counts down, so each new card sits above the one before
 empty_label = None
 side_mode = "settings"
 
@@ -1151,7 +1152,7 @@ def show_empty_label():
     if empty_label is None:
         empty_label = ctk.CTkLabel(history_scroll, text=empty_text(),
                                    font=F_SMALL, text_color=MUTED, justify="left")
-        empty_label.pack(anchor="w", padx=8, pady=8)
+        empty_label.grid(row=0, column=0, sticky="w", padx=8, pady=8)
 
 
 def add_history_card(text, path):
@@ -1174,10 +1175,12 @@ def add_history_card(text, path):
         command=lambda: delete_history_card(card, path),
     ).pack(side="right")
 
-    if history_cards:
-        card.pack(fill="x", padx=4, pady=3, before=history_cards[0])
-    else:
-        card.pack(fill="x", padx=4, pady=3)
+    # Newest on top. Each new card takes the row above the last one. Rows are used, and not
+    # "put this before that card", because the app remembers that instruction and repeats it when
+    # Windows changes the screen scaling. If "that card" has been deleted by then, it crashes.
+    global next_history_row
+    card.grid(row=next_history_row, column=0, sticky="ew", padx=4, pady=3)
+    next_history_row -= 1
     history_cards.insert(0, card)
     if len(history_cards) > MAX_CARDS:
         history_cards.pop().destroy()  # only hides the oldest card; its file stays
@@ -1664,6 +1667,7 @@ side_toggle = ctk.CTkButton(side, text="History", font=F_SMALL, width=80, height
 side_toggle.grid(row=0, column=1, sticky="e", padx=10, pady=(10, 6))
 
 history_scroll = ctk.CTkScrollableFrame(side, fg_color="transparent")  # shown when you press History
+history_scroll.grid_columnconfigure(0, weight=1)
 show_empty_label()
 
 settings_frame = ctk.CTkScrollableFrame(side, fg_color="transparent")
