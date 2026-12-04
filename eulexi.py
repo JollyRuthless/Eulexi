@@ -104,6 +104,11 @@ SOUND_TONES = {
     "switch": [(990, 50), (0, 40), (990, 50)],     # two quick blips: channel switched by voice
 }
 
+# Icon files ship with the program. Inside Eulexi.exe they are unpacked to a different folder.
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
+APP_ICON = RESOURCE_DIR / "eulexi.ico"         # the full logo: window, taskbar and the .exe
+TRAY_ICON = RESOURCE_DIR / "eulexi_tray.ico"   # just the microphone, which stays clear when tiny
+
 HISTORY_DIR = APP_DIR / "chat_history"
 GAMES_DIR = APP_DIR / "games"
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -241,6 +246,40 @@ def save_settings():
         "mic": mic_menu.get(),
     }
     SETTINGS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+# ---- icons ----
+def set_window_icon(window):
+    """Put the Eulexi logo in a window's title bar."""
+    try:
+        if APP_ICON.exists():
+            window.iconbitmap(str(APP_ICON))
+            # the window toolkit sets its own icon a moment after a window opens, so set ours again after that
+            window.after(300, lambda: window.winfo_exists() and window.iconbitmap(str(APP_ICON)))
+    except Exception as error:
+        print("Could not set the window icon:", error)
+
+
+def start_tray_icon():
+    """Show Eulexi in the tray by the clock. Returns the icon, or None if that isn't possible."""
+    try:
+        import pystray
+        from PIL import Image
+    except ImportError:
+        print("No tray icon: pystray or Pillow is not installed.")
+        return None
+    try:
+        picture = Image.open(TRAY_ICON if TRAY_ICON.exists() else APP_ICON)
+        menu = pystray.Menu(
+            pystray.MenuItem("Show Eulexi", lambda: results.put(("show", None)), default=True),
+            pystray.MenuItem("Quit", lambda: results.put(("quit", None))),
+        )
+        icon = pystray.Icon("Eulexi", picture, "Eulexi", menu)
+        icon.run_detached()
+        return icon
+    except Exception as error:
+        print("Could not start the tray icon:", error)
+        return None
 
 
 # ---- sounds ----
@@ -1100,6 +1139,7 @@ def cycle_channel():
 
 def ask_text(title, prompt):
     dialog = ctk.CTkInputDialog(title=title, text=prompt)
+    set_window_icon(dialog)
     try:
         dialog.attributes("-topmost", True)  # the main window stays on top, so this has to as well
     except Exception:
@@ -1293,6 +1333,7 @@ def open_list(filename):
     win = ctk.CTkToplevel(root, fg_color=BG)
     list_windows[filename] = win
     win.title(f"{title} for {game}")
+    set_window_icon(win)
     win.geometry("520x420")
     win.attributes("-topmost", True)
     win.after(200, win.lift)
@@ -1455,6 +1496,7 @@ def open_macro_editor():
     win = ctk.CTkToplevel(root, fg_color=BG)
     macro_window = win
     win.title(f"Macros for {game}")
+    set_window_icon(win)
     win.geometry("660x380")
     win.attributes("-topmost", True)
     win.after(200, win.lift)
@@ -1596,6 +1638,12 @@ def handle_result(kind, value):
             set_state("error", text)
     elif kind == "hotkey":
         finish_key_capture(value)
+    elif kind == "show":
+        root.deiconify()
+        root.lift()
+        root.focus_force()
+    elif kind == "quit":
+        root.quit()
     elif kind == "cycle":
         cycle_channel()
     elif kind == "text":
@@ -1622,8 +1670,14 @@ def poll_results():
 
 # ================= build the window =================
 ctk.set_appearance_mode("dark")
+try:
+    # tells Windows this is its own app, so the taskbar shows the Eulexi logo and not Python's
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JollyRuthless.Eulexi")
+except Exception:
+    pass
 root = ctk.CTk(fg_color=BG)
 root.title("Eulexi")
+set_window_icon(root)
 root.attributes("-topmost", True)
 root.geometry("960x360")
 root.minsize(780, 320)
@@ -1767,8 +1821,16 @@ keyboard.on_release_key(CYCLE_HOTKEY, lambda event: results.put(("cycle", None))
 
 start_engine_load(start_device, start_model)
 
+tray_icon = start_tray_icon()
+
 root.after(100, poll_results)
 root.mainloop()
+
+if tray_icon is not None:
+    try:
+        tray_icon.stop()
+    except Exception as error:
+        print("Could not remove the tray icon:", error)
 
 if stream is not None:
     stream.stop()
