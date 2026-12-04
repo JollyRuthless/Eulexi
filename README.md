@@ -30,6 +30,10 @@ Start with the word "chat" or "slash" to change channel. "Chat two" switches to 
 
 "Slash" works the same way as before. "Slash two" on its own switches to `/2` and stays there. "Slash two, anyone want to group" sends just that line on `/2`. Real chat channels (numbers, guild, party, raid, say, yell, officer, reply, tell target) get a button. "Slash target" means `/tt`, which whispers whoever you have targeted. Other commands, like "slash afk, back in five" or "slash roll", run once and never become a channel. Only the very first word counts, so "slash" later in a sentence is just a word.
 
+## Channel names
+
+Under Settings, Edit channel names sets what each spoken word means, one per line, written as `the word you say = what the game needs`. It starts with `party = /p`, `guild = /g`, `raid = /ra`, `target = /tt` and `reply = /r`. So "chat party" sends on `/p`. Add your own, like `bob = /w Bob`. Each game has its own list.
+
 ## Macros
 
 Under Settings, Edit macros lets you save named commands for each game, one command per line. Say "macro" and then the name, like "macro low graphics", and the app types each line into game chat for you. Macros always send themselves, whether or not "Paste into game for me" is on, because the text is fixed and there's nothing to check first.

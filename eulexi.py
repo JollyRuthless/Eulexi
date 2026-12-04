@@ -134,6 +134,16 @@ Darnassus
 Auction House
 """
 
+CHANNEL_NAMES_STARTER = """# Words you say after "chat" or "slash", and the channel each one means.
+# Format:  the word you say = what the game needs
+# One word on the left. Lines starting with # are notes.
+party = /p
+guild = /g
+raid = /ra
+target = /tt
+reply = /r
+"""
+
 FIXES_STARTER = """# Fixes for words Whisper gets wrong the same way every time.
 # Format:  what it wrote = what you meant
 # Example:
@@ -266,6 +276,9 @@ def ensure_game(game, starter_words=""):
         fixes.write_text(FIXES_STARTER, encoding="utf-8")
     if not channels_file.exists():
         channels_file.write_text("[]", encoding="utf-8")
+    names = folder / "channel_names.txt"
+    if not names.exists():
+        names.write_text(CHANNEL_NAMES_STARTER, encoding="utf-8")
 
 
 def list_games():
@@ -300,6 +313,28 @@ def load_fixes(game):
         if wrong.strip():
             fixes.append((wrong.strip(), right.strip()))
     return fixes
+
+
+def load_channel_names(game):
+    """The game's spoken channel words, as {"party": "/p"}."""
+    try:
+        lines = (game_dir(game) / "channel_names.txt").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return {}
+    names = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        said, prefix = line.split("=", 1)
+        said = said.strip().lower()
+        prefix = prefix.strip()
+        if not said or not prefix:
+            continue
+        if not prefix.startswith("/"):
+            prefix = "/" + prefix
+        names[said] = prefix
+    return names
 
 
 def apply_fixes(text, fixes):
@@ -379,10 +414,8 @@ def parse_slash_command(text):
     if not match:
         return None, text
     word = match.group(1).lower()
-    channel = NUMBER_WORDS.get(word, word)
-    channel = SLASH_ALIASES.get(channel, channel)
     rest = match.group(2).strip()
-    return "/" + channel, rest
+    return resolve_channel(word), rest
 
 
 # ---- "chat" as an easier word than "slash" ----
@@ -429,9 +462,7 @@ def parse_chat_command(text):
         # More words follow, so be careful: no sound-alikes, and not "I", which starts sentences.
         if word in LOOSE_NUMBER_WORDS or word == "i":
             return None, text
-    channel = NUMBER_WORDS.get(word, word)
-    channel = SLASH_ALIASES.get(channel, channel)
-    prefix = "/" + channel
+    prefix = resolve_channel(word)
     if not is_channel_prefix(prefix):
         return None, text
     return prefix, rest
@@ -455,9 +486,23 @@ SLASH_ALIASES = {
 }
 
 
+# The current game's own channel words, like {"party": "/p"}. Edited in Settings and
+# read again each time you speak, so a change counts straight away.
+channel_names = {}
+
+
+def resolve_channel(word):
+    """Turn the word said after "chat" or "slash" into what the game needs."""
+    if word in channel_names:
+        return channel_names[word]
+    channel = NUMBER_WORDS.get(word, word)
+    channel = SLASH_ALIASES.get(channel, channel)
+    return "/" + channel
+
+
 def is_channel_prefix(prefix):
     name = prefix[1:]
-    return name.isdigit() or name in CHANNEL_WORDS
+    return prefix in channel_names.values() or name.isdigit() or name in CHANNEL_WORDS
 
 
 # ---- macros ----
@@ -740,7 +785,8 @@ def run_transcribe(audio, game):
         return
     results.put(("state", ("working", "Working")))
     macro_names = [m["name"] for m in load_macros(game)]
-    words = (["slash", CHAT_WORD, MACRO_WORD] + macro_names + load_words(game))[:MAX_PROMPT_WORDS]
+    words = (["slash", CHAT_WORD, MACRO_WORD] + list(load_channel_names(game)) + macro_names
+             + load_words(game))[:MAX_PROMPT_WORDS]
     prompt = ("Glossary: " + ", ".join(words) + ".") if words else None
     segments, _ = current_model.transcribe(audio, language="en", beam_size=1, vad_filter=True,
                                            initial_prompt=prompt)
@@ -938,6 +984,8 @@ def run_macro(macro):
 
 
 def handle_spoken(value):
+    global channel_names
+    channel_names = load_channel_names(current_game)
     found = match_macro(value, current_game)
     if found is not None:
         ok, item = found
@@ -1205,6 +1253,9 @@ LIST_EDITORS = {
                                "One per line. Lines starting with # are notes."),
     "fixes.txt": ("Fixes", "One per line:  what it wrote = what you meant. "
                            "Lines starting with # are notes."),
+    "channel_names.txt": ("Channel names", "Words you say after chat or slash. One per line:  "
+                                           "the word you say = what the game needs. "
+                                           "For example:  party = /p"),
 }
 list_windows = {}
 
@@ -1632,6 +1683,8 @@ lists_row = ctk.CTkFrame(settings_frame, fg_color="transparent")
 lists_row.pack(fill="x", padx=8, pady=(8, 0))
 quiet_button(lists_row, "Edit word list", lambda: open_list("words.txt"), width=115).pack(side="left")
 quiet_button(lists_row, "Edit fixes", lambda: open_list("fixes.txt"), width=115).pack(side="left", padx=(8, 0))
+quiet_button(settings_frame, "Edit channel names", lambda: open_list("channel_names.txt"), width=238).pack(
+    anchor="w", padx=8, pady=(8, 0))
 
 section_label(settings_frame, "Macros")
 quiet_button(settings_frame, "Edit macros", lambda: open_macro_editor(), width=238).pack(anchor="w", padx=8)
