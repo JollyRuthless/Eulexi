@@ -4,3 +4,5 @@ sounddevice
 keyboard
 pyperclip
 numpy
+pystray
+pillow
