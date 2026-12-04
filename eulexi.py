@@ -16,14 +16,29 @@ import sounddevice as sd
 import keyboard
 import pyperclip
 import customtkinter as ctk
+import sys
+
+# When built into Eulexi.exe, keep data next to the .exe and send messages to a log file,
+# because a windowed .exe has nowhere to print and some downloads crash without it.
+FROZEN = getattr(sys, "frozen", False)
+APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).parent
+if FROZEN:
+    _log = open(APP_DIR / "eulexi_log.txt", "a", encoding="utf-8", buffering=1)
+    if sys.stdout is None:
+        sys.stdout = _log
+    if sys.stderr is None:
+        sys.stderr = _log
 
 
 # ---- let Windows find the NVIDIA libraries installed by pip ----
 def add_nvidia_dll_paths():
+    bases = []
+    if getattr(sys, "_MEIPASS", None):  # inside Eulexi.exe the libraries are bundled here
+        bases.append(sys._MEIPASS)
     try:
-        bases = site.getsitepackages() + [site.getusersitepackages()]
+        bases += site.getsitepackages() + [site.getusersitepackages()]
     except Exception:
-        return
+        pass
     for base in bases:
         for sub in ("cublas", "cudnn"):
             folder = Path(base) / "nvidia" / sub / "bin"
@@ -48,6 +63,8 @@ SAMPLE_RATE = 16000
 MAX_PROMPT_WORDS = 150 # Whisper only reads roughly this much of the word list
 MAX_CARDS = 150        # how many history lines to show
 MACRO_WORD = "macro"   # say this first, then a macro name, to run a macro
+CHAT_WORD = "chat"     # say this first, then a channel, to switch channel ("slash" still works too)
+CHAT_MISHEARD = ["chad"]  # other spellings Whisper writes when you say the chat word
 
 DEVICE_CHOICES = ["Auto", "GPU", "CPU"]
 MODEL_CHOICES = ["tiny.en", "base.en", "small.en", "large-v3-turbo"]
@@ -82,7 +99,6 @@ SOUND_TONES = {
     "switch": [(990, 50), (0, 40), (990, 50)],     # two quick blips: channel switched by voice
 }
 
-APP_DIR = Path(__file__).parent
 HISTORY_DIR = APP_DIR / "chat_history"
 GAMES_DIR = APP_DIR / "games"
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -339,6 +355,50 @@ def parse_slash_command(text):
     return "/" + channel, rest
 
 
+# ---- "chat" as an easier word than "slash" ----
+# "chat" is a word you also say in normal sentences, so it is stricter than "slash":
+# it only counts when the very next word is a real channel. "Chat is quiet today" stays a message.
+CHAT_PATTERN = re.compile(
+    r"^\s*(?:" + "|".join(re.escape(w) for w in [CHAT_WORD] + CHAT_MISHEARD) + r")\b"
+    r"[\s,.:;!?-]*([A-Za-z0-9]+)[\s,.:;!?-]*(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+CHAT_ALONE_PATTERN = re.compile(
+    r"\W*(?:" + "|".join(re.escape(w) for w in [CHAT_WORD] + CHAT_MISHEARD) + r")\W*",
+    re.IGNORECASE,
+)
+
+# Sound-alikes that are also everyday words. "Chat to" on its own still means channel 2,
+# but "chat to you later" is a sentence, so these don't count when more words follow.
+LOOSE_NUMBER_WORDS = {"won", "to", "too", "for", "fore", "ate"}
+
+
+def parse_chat_command(text):
+    """Same idea as parse_slash_command, but only for real channels.
+    "chat two"               -> ("/2", "")              switch channel
+    "Chat party, on my way"  -> ("/party", "on my way") one line on /party
+    "chat to you later"      -> (None, text)            normal message
+    "Chat is quiet today"    -> (None, text)            normal message
+    """
+    match = CHAT_PATTERN.match(text)
+    if not match:
+        return None, text
+    word = match.group(1).lower()
+    rest = match.group(2).strip()
+    if rest:
+        # More words follow, so be careful: no sound-alikes, no single letters like "I" or "s".
+        if word in LOOSE_NUMBER_WORDS:
+            return None, text
+        if len(word) < 2 and not word.isdigit():
+            return None, text
+    channel = NUMBER_WORDS.get(word, word)
+    channel = SLASH_ALIASES.get(channel, channel)
+    prefix = "/" + channel
+    if not is_channel_prefix(prefix):
+        return None, text
+    return prefix, rest
+
+
 # Words that mean a real chat channel. These get a button and can be switched to.
 # Anything else after "slash" (afk, dnd, roll, dance...) just runs once and never sticks.
 # Based on WoW's usual chat commands.
@@ -526,7 +586,7 @@ def transcribe(audio, game):
         return
     results.put(("state", ("working", "Working")))
     macro_names = [m["name"] for m in load_macros(game)]
-    words = (["slash", MACRO_WORD] + macro_names + load_words(game))[:MAX_PROMPT_WORDS]
+    words = (["slash", CHAT_WORD, MACRO_WORD] + macro_names + load_words(game))[:MAX_PROMPT_WORDS]
     prompt = ("Glossary: " + ", ".join(words) + ".") if words else None
     segments, _ = current_model.transcribe(audio, language="en", beam_size=1, vad_filter=True,
                                            initial_prompt=prompt)
@@ -678,7 +738,14 @@ def handle_spoken(value):
         set_state("error", "Heard slash but no channel. Try again.")
         return
 
-    prefix, rest = parse_slash_command(value)
+    if CHAT_ALONE_PATTERN.fullmatch(value):
+        play_sound("error")
+        set_state("error", f"Heard {CHAT_WORD} but no channel. Try again.")
+        return
+
+    prefix, rest = parse_chat_command(value)
+    if prefix is None:
+        prefix, rest = parse_slash_command(value)
     if prefix is None:
         save_to_history(value)
         deliver(value)

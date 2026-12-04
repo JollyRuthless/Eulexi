@@ -18,7 +18,9 @@ Everything you say is saved in the history panel. Click a line to copy it again 
 
 ## Voice commands
 
-Start with the word "slash" to change channel. "Slash two" on its own switches to `/2` and stays there. "Slash two, anyone want to group" sends just that line on `/2`. Real chat channels (numbers, guild, party, raid, say, yell, officer, reply, tell target) get a button. "Slash target" means `/tt`, which whispers whoever you have targeted. Other commands, like "slash afk, back in five" or "slash roll", run once and never become a channel. Only the very first word counts, so "slash" later in a sentence is just a word.
+Start with the word "chat" or "slash" to change channel. "Chat two" switches to `/2` and stays there. "Chat party, on my way" sends just that line on `/party`. "Chat" only counts when the next word is a real channel, so "chat is quiet today" is still a normal message. Other commands like afk and roll still need "slash".
+
+"Slash" works the same way as before. "Slash two" on its own switches to `/2` and stays there. "Slash two, anyone want to group" sends just that line on `/2`. Real chat channels (numbers, guild, party, raid, say, yell, officer, reply, tell target) get a button. "Slash target" means `/tt`, which whispers whoever you have targeted. Other commands, like "slash afk, back in five" or "slash roll", run once and never become a channel. Only the very first word counts, so "slash" later in a sentence is just a word.
 
 ## Macros
 
