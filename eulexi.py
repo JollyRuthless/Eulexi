@@ -68,6 +68,16 @@ MAX_CARDS = 150        # how many history lines to show
 MAX_RECORD_SECONDS = 30  # stop listening after this long, in case the key release got lost
 DICTATE_RECORD_SECONDS = 120  # the same, but for dictating with None selected
 MACRO_WORD = "macro"   # say this first, then a macro name, to run a macro
+EMOTE_WORD = "emote"   # say this first, then one word, to send it as a slash command: "emote dance" sends /dance
+# Other things Whisper writes when you say the emote word. Add your own inside the brackets,
+# each in quotes with a comma after it. Capitals, hyphens and full stops don't matter here.
+EMOTE_MISHEARD = [
+    "remote",
+    "a moat",
+    "e-mote",
+    "he mote",
+    "emoat",
+]
 CHAT_WORD = "chat"     # say this first, then a channel, to switch channel ("slash" still works too)
 CHAT_MISHEARD = ["chad"]  # other spellings Whisper writes when you say the chat word
 
@@ -587,6 +597,22 @@ def match_macro(text, game):
     return (False, heard)
 
 
+def parse_emote(text):
+    """The emote word, if the line is the emote trigger followed by exactly one word.
+    "Emote dance."         -> "dance"
+    "A moat, wave"         -> "wave"   (a near-miss from EMOTE_MISHEARD)
+    "emote is funny"       -> None     normal message: two words follow
+    "that emote is funny"  -> None     normal message: emote isn't first
+    "Emote"                -> None     normal message: no word follows
+    """
+    words = normalize_name(text).split()
+    for trigger in [EMOTE_WORD] + EMOTE_MISHEARD:
+        trigger_words = normalize_name(trigger).split()
+        if trigger_words and words[:len(trigger_words)] == trigger_words and len(words) == len(trigger_words) + 1:
+            return words[-1]
+    return None
+
+
 def channel_color(index):
     if index == 0:
         return NONE_COLOR
@@ -826,7 +852,7 @@ def run_transcribe(audio, game):
         return
     results.put(("state", ("working", "Working")))
     macro_names = [m["name"] for m in load_macros(game)]
-    words = (["slash", CHAT_WORD, MACRO_WORD] + list(load_channel_names(game)) + macro_names
+    words = (["slash", CHAT_WORD, MACRO_WORD, EMOTE_WORD] + list(load_channel_names(game)) + macro_names
              + load_words(game))[:MAX_PROMPT_WORDS]
     prompt = ("Glossary: " + ", ".join(words) + ".") if words else None
     segments, _ = current_model.transcribe(audio, language="en", beam_size=1, vad_filter=True,
@@ -1024,6 +1050,21 @@ def run_macro(macro):
     threading.Thread(target=send_lines, args=(lines,), daemon=True).start()
 
 
+def run_emote(word):
+    """Send /word to the game. Like a macro, it always sends itself."""
+    global last_spoken, last_message_shown, no_limit
+    no_limit = False
+    line = "/" + word
+    text_box.delete("1.0", "end")
+    text_box.insert("1.0", line)
+    last_spoken = ""
+    last_message_shown = line
+    check_length(line)
+    play_sound("ready")
+    set_state("ready", f"Emote {line}")
+    threading.Thread(target=send_lines, args=([line],), daemon=True).start()
+
+
 def handle_spoken(value):
     global channel_names
     channel_names = load_channel_names(current_game)
@@ -1038,6 +1079,11 @@ def handle_spoken(value):
         else:
             play_sound("error")
             set_state("error", "Heard macro but no name. Try again.")
+        return
+
+    emote = parse_emote(value)
+    if emote:
+        run_emote(emote)
         return
 
     if re.fullmatch(r"\W*slash\W*", value, re.IGNORECASE):

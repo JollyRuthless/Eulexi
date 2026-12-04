@@ -20,6 +20,16 @@ Chat lines over 255 characters turn the text box red and are never auto-pasted, 
 
 The panel on the right opens on Settings. Press History to see what you've said. Click a line to copy it again on the current channel, or click the × to delete it. Turn off "Keep a history" in Settings and nothing new is saved. Lines saved before that stay until you delete them.
 
+## Emotes
+
+Say "emote" and then one word, and Eulexi sends a slash and that word to the game. "Emote dance" sends `/dance`. Like a macro, it always sends itself. There is no list of emotes: whatever word you say is sent, and the game tells you if it doesn't know it.
+
+It only counts when "emote" is the first word and exactly one word follows. "That emote is funny" and "emote is funny" are normal messages.
+
+For an emote the game writes as one word but you say as two, add a line to the fixes list, like `golf clap = golfclap`.
+
+If the speech engine keeps writing something else when you say "emote", add it to `EMOTE_MISHEARD` near the top of `eulexi.py`.
+
 ## Tray icon
 
 While Eulexi runs, its microphone icon sits in the tray by the clock. Click it to bring the window to the front, or right-click it and pick Quit.
