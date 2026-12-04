@@ -12,13 +12,17 @@ Channels sit as coloured buttons along the top. Add one with the + button and ty
 
 The border around the text shows what the app is doing: red while listening, amber while working, green when your text is ready. You also hear a blip when it starts listening and a chime when the text is ready.
 
+Listening stops by itself after 30 seconds, and that recording is thrown away. This is a safety net for when Windows loses track of the key.
+
+If Eulexi's own window has focus, nothing is pasted, so click the game first.
+
 Chat lines over 255 characters turn the text box red and are never auto-pasted, so nothing goes out cut off.
 
 Everything you say is saved in the history panel. Click a line to copy it again on the current channel, or click the × to delete it.
 
 ## Voice commands
 
-Start with the word "chat" or "slash" to change channel. "Chat two" switches to `/2` and stays there. "Chat party, on my way" sends just that line on `/party`. "Chat" only counts when the next word is a real channel, so "chat is quiet today" is still a normal message. Other commands like afk and roll still need "slash".
+Start with the word "chat" or "slash" to change channel. "Chat two" switches to `/2` and stays there. "Chat party, on my way" sends just that line on `/party`. "Chat" only counts when the next word is a real channel, so "chat is quiet today" is still a normal message. Because a line like that might be a channel command that was misheard, the app never pastes a line starting with "chat" or "macro" into the game by itself. It leaves it on the clipboard and tells you, so you can paste it yourself if you meant it. Other commands like afk and roll still need "slash".
 
 "Slash" works the same way as before. "Slash two" on its own switches to `/2` and stays there. "Slash two, anyone want to group" sends just that line on `/2`. Real chat channels (numbers, guild, party, raid, say, yell, officer, reply, tell target) get a button. "Slash target" means `/tt`, which whispers whoever you have targeted. Other commands, like "slash afk, back in five" or "slash roll", run once and never become a channel. Only the very first word counts, so "slash" later in a sentence is just a word.
 

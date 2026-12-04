@@ -8,7 +8,10 @@ import json
 import shutil
 import site
 import difflib
+import ctypes
+import traceback
 import winsound
+from ctypes import wintypes
 from pathlib import Path
 from tkinter import messagebox
 import numpy as np
@@ -62,6 +65,7 @@ CHAT_LIMIT = 255       # game's chat limit, counting the channel prefix
 SAMPLE_RATE = 16000
 MAX_PROMPT_WORDS = 150 # Whisper only reads roughly this much of the word list
 MAX_CARDS = 150        # how many history lines to show
+MAX_RECORD_SECONDS = 30  # stop listening after this long, in case the key release got lost
 MACRO_WORD = "macro"   # say this first, then a macro name, to run a macro
 CHAT_WORD = "chat"     # say this first, then a channel, to switch channel ("slash" still works too)
 CHAT_MISHEARD = ["chad"]  # other spellings Whisper writes when you say the chat word
@@ -139,6 +143,11 @@ WINDOWS_RESERVED = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(1, 1
 
 frames = []
 recording = False
+record_started = 0.0
+record_lock = threading.Lock()
+last_complaint = 0.0
+stream = None            # the microphone; stays None if there isn't one
+send_lock = threading.Lock()  # only one thing types into the game at a time
 results = queue.Queue()
 
 # speech engine state
@@ -277,7 +286,8 @@ def load_fixes(game):
 
 def apply_fixes(text, fixes):
     for wrong, right in sorted(fixes, key=lambda pair: len(pair[0]), reverse=True):
-        text = re.sub(r"\b" + re.escape(wrong) + r"\b", right, text, flags=re.IGNORECASE)
+        pattern = r"(?<!\w)" + re.escape(wrong) + r"(?!\w)"
+        text = re.sub(pattern, lambda match, right=right: right, text, flags=re.IGNORECASE)
     return text
 
 
@@ -296,6 +306,8 @@ ensure_game(current_game)
 def load_channels(game):
     try:
         data = json.loads((game_dir(game) / "channels.json").read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return []
         return [str(p).strip() for p in data if str(p).strip()]
     except (OSError, ValueError):
         return []
@@ -368,6 +380,14 @@ CHAT_ALONE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# A line that starts like a command but didn't work as one, like "Chat group" or "Macrogram".
+# It is probably a command that was misheard, so it is never pasted into the game by itself.
+FAILED_COMMAND_PATTERN = re.compile(
+    r"^\W*(?:" + "|".join(re.escape(w) for w in [CHAT_WORD] + CHAT_MISHEARD) + r")s?\b|^\W*"
+    + re.escape(MACRO_WORD),
+    re.IGNORECASE,
+)
+
 # Sound-alikes that are also everyday words. "Chat to" on its own still means channel 2,
 # but "chat to you later" is a sentence, so these don't count when more words follow.
 LOOSE_NUMBER_WORDS = {"won", "to", "too", "for", "fore", "ate"}
@@ -377,6 +397,8 @@ def parse_chat_command(text):
     """Same idea as parse_slash_command, but only for real channels.
     "chat two"               -> ("/2", "")              switch channel
     "Chat party, on my way"  -> ("/party", "on my way") one line on /party
+    "Chat G, on my way"      -> ("/g", "on my way")     one line on /g
+    "Chat I think so"        -> (None, text)            normal message
     "chat to you later"      -> (None, text)            normal message
     "Chat is quiet today"    -> (None, text)            normal message
     """
@@ -386,10 +408,8 @@ def parse_chat_command(text):
     word = match.group(1).lower()
     rest = match.group(2).strip()
     if rest:
-        # More words follow, so be careful: no sound-alikes, no single letters like "I" or "s".
-        if word in LOOSE_NUMBER_WORDS:
-            return None, text
-        if len(word) < 2 and not word.isdigit():
+        # More words follow, so be careful: no sound-alikes, and not "I", which starts sentences.
+        if word in LOOSE_NUMBER_WORDS or word == "i":
             return None, text
     channel = NUMBER_WORDS.get(word, word)
     channel = SLASH_ALIASES.get(channel, channel)
@@ -433,7 +453,10 @@ def normalize_name(text):
 def load_macros(game):
     try:
         data = json.loads((game_dir(game) / "macros.json").read_text(encoding="utf-8"))
-        return [m for m in data if isinstance(m, dict) and str(m.get("name", "")).strip()]
+        if not isinstance(data, list):
+            return []
+        return [{"name": str(m["name"]).strip(), "text": str(m.get("text", ""))}
+                for m in data if isinstance(m, dict) and str(m.get("name", "")).strip()]
     except (OSError, ValueError):
         return []
 
@@ -547,25 +570,40 @@ def audio_callback(indata, frame_count, time_info, status):
         frames.append(indata.copy())
 
 
+def complain(text):
+    """Beep and show an error, but not over and over: a held key repeats many times a second."""
+    global last_complaint
+    if time.time() - last_complaint < 2:
+        return
+    last_complaint = time.time()
+    play_sound("error")
+    results.put(("state", ("error", text)))
+
+
 def start_recording(event=None):
-    global recording, frames
-    if recording:
-        return
-    if not engine_ready:
-        play_sound("error")
-        results.put(("state", ("error", "The speech model is still loading.")))
-        return
-    frames = []
-    recording = True
+    global recording, frames, record_started
+    with record_lock:
+        if recording:
+            return
+        if stream is None:
+            complain("No microphone found. Plug one in and restart Eulexi.")
+            return
+        if not engine_ready:
+            complain("The speech model is still loading.")
+            return
+        frames = []
+        record_started = time.time()
+        recording = True
     play_sound("start")
     results.put(("state", ("listening", "Listening")))
 
 
 def stop_recording(event=None):
     global recording
-    if not recording:
-        return
-    recording = False
+    with record_lock:
+        if not recording:
+            return
+        recording = False
     if frames:
         audio = np.concatenate(frames).flatten()
     else:
@@ -573,7 +611,28 @@ def stop_recording(event=None):
     threading.Thread(target=transcribe, args=(audio, current_game), daemon=True).start()
 
 
+def check_record_limit():
+    """If the key release got lost, recording would never end. Stop it and throw the audio away."""
+    global recording
+    with record_lock:
+        if not recording or time.time() - record_started < MAX_RECORD_SECONDS:
+            return
+        recording = False
+    play_sound("error")
+    set_state("error", f"Stopped listening after {MAX_RECORD_SECONDS} seconds. Hold {HOTKEY.upper()} and try again.")
+
+
 def transcribe(audio, game):
+    try:
+        run_transcribe(audio, game)
+    except Exception as error:
+        print("Transcribe failed:", error)
+        traceback.print_exc()
+        play_sound("error")
+        results.put(("state", ("error", "Couldn't turn that into text. Try again.")))
+
+
+def run_transcribe(audio, game):
     if len(audio) < SAMPLE_RATE * 0.3:
         play_sound("error")
         results.put(("state", ("error", "Too short. Hold the key a little longer.")))
@@ -600,13 +659,51 @@ def transcribe(audio, game):
     results.put(("text", text))
 
 
-def auto_paste():
-    time.sleep(0.1)
-    keyboard.send("enter")
-    time.sleep(0.15)
-    keyboard.send("ctrl+v")
-    time.sleep(0.1)
-    keyboard.send("enter")
+def copy_text(text):
+    """Put text on the clipboard. Windows sometimes has it locked for a moment, so try a few times."""
+    for attempt in range(5):
+        try:
+            pyperclip.copy(text)
+            return
+        except Exception:
+            time.sleep(0.05)
+    raise RuntimeError("The clipboard is busy. Try again.")
+
+
+def eulexi_has_focus():
+    """True if the window you're typing in right now is one of Eulexi's own."""
+    try:
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
+        return pid.value == os.getpid()
+    except Exception:
+        return False
+
+
+def send_lines(lines):
+    """Type each line into the game chat in turn: Enter, paste, Enter."""
+    with send_lock:
+        try:
+            if eulexi_has_focus():
+                play_sound("error")
+                results.put(("state", ("error", "Not sent: Eulexi's own window has focus. Click the game first.")))
+                return
+            for line in lines:
+                copy_text(line)
+                time.sleep(0.1)
+                keyboard.send("enter")
+                time.sleep(0.15)
+                keyboard.send("ctrl+v")
+                time.sleep(0.1)
+                keyboard.send("enter")
+                time.sleep(0.3)
+        except Exception as error:
+            print("Sending failed:", error)
+            play_sound("error")
+            results.put(("state", ("error", f"Not sent: {error}")))
 
 
 # ---- window behaviour ----
@@ -658,15 +755,16 @@ def show_and_copy(message):
     global last_message_shown
     text_box.delete("1.0", "end")
     text_box.insert("1.0", message)
-    pyperclip.copy(message)
+    copy_text(message)
     last_message_shown = message
     return check_length(message)
 
 
-def deliver(text, from_history=False, prefix=None, remember=True):
+def deliver(text, from_history=False, prefix=None, remember=True, hold=False):
     """Put a line on the clipboard and report how it went.
     prefix=None uses the selected channel; a prefix like "/2" sends just this line there.
-    remember=False is for one-off commands, so F10 won't try to re-send them."""
+    remember=False is for one-off commands, so F10 won't try to re-send them.
+    hold=True never pastes into the game: for lines that look like a command gone wrong."""
     global last_spoken
     last_spoken = text if remember else ""
     use_prefix = current_prefix if prefix is None else prefix
@@ -674,27 +772,16 @@ def deliver(text, from_history=False, prefix=None, remember=True):
     name = use_prefix or "no channel"
     if show_and_copy(message):
         play_sound("ready")
-        if AUTO_PASTE and not from_history:
+        if hold and AUTO_PASTE and not from_history:
+            set_state("error", "Looked like a command, but no channel or macro matched. Not sent. It's on the clipboard.")
+        elif AUTO_PASTE and not from_history:
             set_state("ready", f"Sent to {name}")
-            threading.Thread(target=auto_paste, daemon=True).start()
+            threading.Thread(target=send_lines, args=([message],), daemon=True).start()
         else:
             set_state("ready", f"Ready for {name}. In game: Enter, Ctrl+V, Enter")
     else:
         play_sound("too_long")
         set_state("error", f"Too long by {len(message) - CHAT_LIMIT}. Trim it, then copy.")
-
-
-def send_lines(lines):
-    """Type each line into the game chat in turn: Enter, paste, Enter."""
-    for line in lines:
-        pyperclip.copy(line)
-        time.sleep(0.05)
-        keyboard.send("enter")
-        time.sleep(0.15)
-        keyboard.send("ctrl+v")
-        time.sleep(0.1)
-        keyboard.send("enter")
-        time.sleep(0.3)
 
 
 def run_macro(macro):
@@ -748,7 +835,7 @@ def handle_spoken(value):
         prefix, rest = parse_slash_command(value)
     if prefix is None:
         save_to_history(value)
-        deliver(value)
+        deliver(value, hold=bool(FAILED_COMMAND_PATTERN.match(value)))
     elif is_channel_prefix(prefix):
         if not rest:
             # "slash two" on its own: switch the selected channel and stay there
@@ -768,7 +855,7 @@ def handle_spoken(value):
 def copy_edited():
     global last_message_shown
     edited = text_box.get("1.0", "end").strip()
-    pyperclip.copy(edited)
+    copy_text(edited)
     last_message_shown = edited
     if check_length(edited):
         set_state("ready", "Copied your edited text")
@@ -927,9 +1014,11 @@ def load_history():
     files = sorted(HISTORY_DIR.glob("*.txt"), key=lambda p: p.stat().st_mtime)
     for f in files[-MAX_CARDS:]:
         try:
-            add_history_card(f.read_text(encoding="utf-8").strip(), f)
-        except OSError:
-            pass
+            text = f.read_text(encoding="utf-8").strip()
+        except (OSError, ValueError):
+            continue
+        if text:
+            add_history_card(text, f)
 
 
 def toggle_side():
@@ -1145,26 +1234,41 @@ def quiet_button(parent, text, command, width=120):
                          fg_color=PANEL_HI, hover_color=HOVER, text_color=TEXT, command=command)
 
 
+def handle_result(kind, value):
+    if kind == "state":
+        set_state(*value)
+    elif kind == "engine_loading":
+        engine_label.configure(text=value)
+        set_state("loading", "Loading speech model")
+    elif kind == "engine_done":
+        text, ok = value
+        engine_label.configure(text=text)
+        if ok:
+            set_state("ready", f"Ready. Hold {HOTKEY.upper()} and talk.")
+        else:
+            set_state("error", text)
+    elif kind == "cycle":
+        cycle_channel()
+    elif kind == "text":
+        handle_spoken(value)
+
+
 def poll_results():
-    while not results.empty():
-        kind, value = results.get()
-        if kind == "state":
-            set_state(*value)
-        elif kind == "engine_loading":
-            engine_label.configure(text=value)
-            set_state("loading", "Loading speech model")
-        elif kind == "engine_done":
-            text, ok = value
-            engine_label.configure(text=text)
-            if ok:
-                set_state("ready", f"Ready. Hold {HOTKEY.upper()} and talk.")
-            else:
-                set_state("error", text)
-        elif kind == "cycle":
-            cycle_channel()
-        elif kind == "text":
-            handle_spoken(value)
-    root.after(100, poll_results)
+    # Whatever goes wrong with one message, the next round must still be booked,
+    # or the app would stop hearing anything until it was restarted.
+    try:
+        check_record_limit()
+        while not results.empty():
+            kind, value = results.get()
+            try:
+                handle_result(kind, value)
+            except Exception as error:
+                print("Problem handling", kind, ":", error)
+                traceback.print_exc()
+                play_sound("error")
+                set_state("error", f"Problem: {error}")
+    finally:
+        root.after(100, poll_results)
 
 
 # ================= build the window =================
@@ -1278,8 +1382,12 @@ select_channel(0)
 load_history()
 check_length("")
 
-stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=audio_callback)
-stream.start()
+try:
+    stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=audio_callback)
+    stream.start()
+except Exception as error:
+    print("Microphone failed:", error)
+    stream = None
 
 keyboard.on_press_key(HOTKEY, start_recording)
 keyboard.on_release_key(HOTKEY, stop_recording)
@@ -1290,5 +1398,6 @@ start_engine_load(start_device, start_model)
 root.after(100, poll_results)
 root.mainloop()
 
-stream.stop()
+if stream is not None:
+    stream.stop()
 keyboard.unhook_all()
